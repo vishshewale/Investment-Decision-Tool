@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Investment Decision Tool</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-900 min-h-screen">
+  <main class="max-w-5xl mx-auto p-6">
+    <section class="text-center text-white py-10">
+      <h1 class="text-4xl font-bold mb-3">Investment Decision Tool</h1>
+      <p class="text-slate-300">
+        Search a company and get a Graham-style investment recommendation.
+      </p>
+    </section>
+
+    <section class="bg-white rounded-2xl p-6 shadow-xl">
+      <label class="block font-semibold mb-2">Company name</label>
+      <div class="flex gap-3">
+        <input id="companyInput" class="flex-1 border rounded-xl p-3" placeholder="Example: Google, Apple, Microsoft" />
+        <button onclick="searchCompany()" class="bg-blue-600 text-white px-6 rounded-xl font-semibold">
+          Search
+        </button>
+      </div>
+
+      <div id="searchResults" class="mt-5"></div>
+    </section>
+
+    <section id="analysisSection" class="hidden bg-white rounded-2xl p-6 shadow-xl mt-6">
+      <h2 id="companyName" class="text-2xl font-bold"></h2>
+      <p id="companyInfo" class="text-slate-500 mb-5"></p>
+
+      <div id="recommendationBox" class="p-5 rounded-xl mb-5"></div>
+
+      <h3 class="font-bold text-lg mb-3">Scorecard</h3>
+      <div id="scorecard" class="grid md:grid-cols-2 gap-3"></div>
+
+      <h3 class="font-bold text-lg mt-6 mb-3">Key Metrics</h3>
+      <div id="metrics" class="grid md:grid-cols-2 gap-3"></div>
+
+      <h3 class="font-bold text-lg mt-6 mb-3">Warnings</h3>
+      <ul id="warnings" class="list-disc pl-5 text-red-700"></ul>
+    </section>
+
+    <p class="text-slate-400 text-sm mt-6">
+      Educational tool only. Not financial advice. Always verify data from official company filings.
+    </p>
+  </main>
+
+  <script>
+    async function searchCompany() {
+      const query = document.getElementById("companyInput").value;
+      const resultsDiv = document.getElementById("searchResults");
+
+      resultsDiv.innerHTML = "Searching...";
+
+      const response = await fetch(`/api/search?query=${encodeURIComponent(query)}`);
+      const companies = await response.json();
+
+      if (!companies || companies.length === 0) {
+        resultsDiv.innerHTML = "No companies found.";
+        return;
+      }
+
+      resultsDiv.innerHTML = companies.map(company => `
+        <button
+          onclick="analyzeCompany('${company.symbol}')"
+          class="block w-full text-left border rounded-xl p-4 mb-2 hover:bg-blue-50"
+        >
+          <strong>${company.name}</strong>
+          <span class="text-slate-500">(${company.symbol})</span>
+          <br>
+          <span class="text-sm text-slate-500">${company.exchangeShortName || ""}</span>
+        </button>
+      `).join("");
+    }
+
+    async function analyzeCompany(symbol) {
+      document.getElementById("analysisSection").classList.remove("hidden");
+      document.getElementById("companyName").innerText = "Loading analysis...";
+
+      const response = await fetch(`/api/analyze?symbol=${symbol}`);
+      const data = await response.json();
+
+      const profile = data.profile;
+      const analysis = data.analysis;
+
+      document.getElementById("companyName").innerText =
+        `${profile.companyName || symbol} (${symbol})`;
+
+      document.getElementById("companyInfo").innerText =
+        `${profile.industry || "Industry unavailable"} | ${profile.exchangeShortName || ""}`;
+
+      const box = document.getElementById("recommendationBox");
+
+      let color = "bg-red-100 text-red-800";
+
+      if (analysis.totalScore >= 25) {
+        color = "bg-green-100 text-green-800";
+      } else if (analysis.totalScore >= 20) {
+        color = "bg-yellow-100 text-yellow-800";
+      }
+
+      box.className = `p-5 rounded-xl mb-5 ${color}`;
+
+      box.innerHTML = `
+        <h3 class="text-xl font-bold">${analysis.recommendation}</h3>
+        <p>Total score: <strong>${analysis.totalScore}/30</strong></p>
+      `;
+
+      document.getElementById("scorecard").innerHTML =
+        Object.entries(analysis.scores).map(([key, value]) => `
+          <div class="border rounded-xl p-4">
+            <div class="flex justify-between">
+              <span>${formatLabel(key)}</span>
+              <strong>${value}/5</strong>
+            </div>
+          </div>
+        `).join("");
+
+      document.getElementById("metrics").innerHTML =
+        Object.entries(analysis.keyMetrics).map(([key, value]) => `
+          <div class="border rounded-xl p-4">
+            <span class="text-slate-500">${formatLabel(key)}</span>
+            <br>
+            <strong>${value === null ? "Unavailable" : formatNumber(value)}</strong>
+          </div>
+        `).join("");
+
+      document.getElementById("warnings").innerHTML =
+        analysis.hardStops.length
+          ? analysis.hardStops.map(w => `<li>${w}</li>`).join("")
+          : "<li>No major hard-stop warning detected by this simple model.</li>";
+    }
+
+    function formatLabel(text) {
+      return text
+        .replace(/([A-Z])/g, " $1")
+        .replace(/^./, str => str.toUpperCase());
+    }
+
+    function formatNumber(value) {
+      if (typeof value !== "number") return value;
+
+      if (Math.abs(value) > 1000000000) {
+        return (value / 1000000000).toFixed(2) + "B";
+      }
+
+      if (Math.abs(value) > 1000000) {
+        return (value / 1000000).toFixed(2) + "M";
+      }
+
+      return value.toFixed(2);
+    }
+  </script>
+</body>
+</html>
